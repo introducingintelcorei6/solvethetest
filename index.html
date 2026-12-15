@@ -10,9 +10,14 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:760px;margin:0 auto;padding:16px}
-.head{display:flex;align-items:center;gap:10px;margin:6px 0 14px}
-h1{font-size:20px;margin:0}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.head{display:flex;align-items:center;gap:10px;margin:6px 0 14px;flex-wrap:wrap}
+.head .sec{padding:6px 12px;font-size:14px;flex:none}
+.jump{margin-top:14px;color:var(--muted);font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.jump input{width:76px;padding:6px 8px;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px}
+h1{font-size:20px;margin:0;flex:1;min-width:0}
+.toprow{display:flex;gap:8px;align-items:center}
+.toprow .sec{padding:6px 12px;font-size:14px;flex:none}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;flex:1}
 .tab{flex:none;display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:14px}
 .tab.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
 .tab .x{opacity:.7;padding:0 2px}
@@ -51,7 +56,7 @@ button.sec:disabled{opacity:.4;cursor:not-allowed}
 </head>
 <body>
 <main>
-<div class="head"><button class="sec" id="back" hidden>← Меню</button><h1 id="title">Тренажёр тестов</h1></div>
+<div class="head"><button class="sec" id="back" hidden>← Меню</button><h1 id="title">Тренажёр тестов</h1><button class="sec" id="addq">+ Загрузить .json</button></div>
 <div class="err" id="err"></div>
 <div id="app"></div>
 <input type="file" id="file" accept=".json,application/json" multiple hidden>
@@ -106,11 +111,17 @@ async function loadSubjects(){
 async function openPack(s,p){
   const pk=SUBJECTS[s].packs[p];showErr("");
   let qs=null;
-  try{
-    const r=await fetch(encodeURI(pk.file),{cache:"no-cache"});
-    if(!r.ok)throw new Error("HTTP "+r.status);
-    qs=validate(await r.json());
-  }catch(e){showErr("Не удалось загрузить «"+pk.title+"»: "+e.message)}
+  const paths=[pk.file];
+  if(pk.file.includes("/"))paths.push(pk.file.split("/").pop());   // запасной вариант: файл лежит в корне
+  let lastErr="";
+  for(const path of paths){
+    try{
+      const r=await fetch(encodeURI(path),{cache:"no-cache"});
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      qs=validate(await r.json());lastErr="";break;
+    }catch(e){lastErr=e.message+" (путь: "+path+")"}
+  }
+  if(!qs)showErr("Не удалось загрузить «"+pk.title+"»: "+lastErr+". Проверьте, что файл лежит в репозитории по этому пути.");
   const k=files.findIndex(x=>x.name===pk.title);
   if(qs){
     if(k>=0&&JSON.stringify(files[k].questions)===JSON.stringify(qs))cur=k;   // тот же пак — продолжаем
@@ -118,18 +129,16 @@ async function openPack(s,p){
   }else if(k>=0)cur=k;else return;
   files[cur].src=s;view="quiz";save();render();
 }
-function goBack(){
-  const f=files[cur];
-  if(view==="quiz"&&f&&f.src>=0&&SUBJECTS&&SUBJECTS[f.src]){si=f.src;view="subject"}else view="menu";
-  showErr("");render();
-}
+function goBack(){view="menu";showErr("");render()}
 function renderMenu(){
   let h='<div class="menu">';
   if(SUBJECTS)SUBJECTS.forEach((s,i)=>{h+=`<button class="big" data-s="${i}">${esc(s.name)}</button>`});
   h+='<button class="big up" id="upl">Загрузить свой файл (.json)</button></div>';
-  const mine=files.map((f,i)=>[f,i]).filter(([f])=>f.src<0);
-  if(mine.length){
-    h+='<p class="sub">Загруженные вами файлы</p><div class="menu">'+mine.map(([f,i])=>`<button class="big" data-f="${i}">${esc(f.name)}<small>круг ${f.round} · ${f.questions.length} вопросов</small></button>`).join("")+'</div>';
+  if(files.length){
+    h+='<p class="sub">Открытые тесты — можно продолжить с того же места</p><div class="menu">'+files.map((f,i)=>{
+      const n=f.order.length, st=f.i>=n?"круг завершён":`вопрос ${f.i+1} из ${n}`;
+      return `<button class="big" data-f="${i}">${esc(f.name)}<small>круг ${f.round} · ${st}</small></button>`;
+    }).join("")+'</div>';
   }
   if(subjErr)h+=`<p class="err">${esc(subjErr)}</p>`;
   $("#app").innerHTML=h;
@@ -147,38 +156,50 @@ function renderSubject(){
   document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>openPack(si,+b.dataset.p));
 }
 function tabsHtml(){
-  return '<div class="tabs">'+files.map((f,i)=>`<button class="tab ${i===cur?"on":""}" data-i="${i}">${esc(f.name)}<span class="x" data-x="${i}" title="Убрать из списка">×</span></button>`).join("")+'</div>';
+  return '<div class="tabs">'+files.map((f,i)=>`<button class="tab ${i===cur?"on":""}" data-i="${i}">${esc(f.name)}<span class="x" data-x="${i}" title="Закрыть этот тест">×</span></button>`).join("")+'</div>';
 }
 function renderQuiz(){
   const f=files[cur];
   if(!f){view="menu";render();return}
   const n=f.order.length, total=f.questions.length;
-  const right=Object.values(f.done).filter(d=>d.ok).length;
-  let body;
+  const answered=f.order.filter(k=>f.done[k]).length;
+  const right=f.order.filter(k=>f.done[k]&&f.done[k].ok).length;
   if(f.i>=n){
-    const wrong=f.order.filter(k=>!(f.done[k]&&f.done[k].ok));
-    body=`<div class="card end"><div class="grp">Круг ${f.round}</div><b>${right} / ${n}</b>${Math.round(right/n*100)}%
-      <p>${wrong.length?`Неверных ответов: ${wrong.length}`:(f.round>1?"Все вопросы решены верно! 🎉":"Всё верно! 🎉")}</p>
-      <div class="btns">${wrong.length?`<button class="main" id="retry">Прорешать неправильное (${wrong.length})</button>`:""}<button class="sec" id="again">Начать заново (все ${total})</button></div></div>`;
-    $("#app").innerHTML=tabsHtml()+body;
+    // во второй круг идут только отвеченные неверно; пропущенные (без ответа) не считаются
+    const wrong=f.order.filter(k=>f.done[k]&&!f.done[k].ok);
+    const skipped=n-answered;
+    const msg=!answered?"Вы не ответили ни на один вопрос":wrong.length?`Неверных ответов: ${wrong.length}`:(f.round>1?"Все вопросы решены верно! 🎉":"Всё отвеченное верно! 🎉");
+    $("#app").innerHTML=tabsHtml()+`<div class="card end"><div class="grp">Круг ${f.round}</div><b>${right} / ${answered}</b>${answered?Math.round(right/answered*100)+"%":""}
+      <p>${msg}${skipped?`<br><span class="grp">Пропущено (в следующий круг не пойдут): ${skipped}</span>`:""}</p>
+      <div class="btns">${wrong.length?`<button class="main" id="retry">Прорешать неправильное (${wrong.length})</button>`:""}<button class="sec" id="toq">← К вопросам</button><button class="sec" id="again">Начать заново (все ${total})</button></div></div>`;
     if(wrong.length)$("#retry").onclick=()=>{freshRound(f,wrong,f.round+1);save();render()};
+    $("#toq").onclick=()=>{f.i=n-1;save();render()};
     $("#again").onclick=()=>{freshRound(f,f.questions.map((_,i)=>i),1);save();render()};
   }else{
     const qi=f.order[f.i], q=f.questions[qi], d=f.done[qi];
     $("#app").innerHTML=tabsHtml()+`
-      <div class="bar"><span>Круг ${f.round} · вопрос ${f.i+1} из ${n}</span><span>Верно в круге: ${right}</span></div>
+      <div class="bar"><span>Круг ${f.round} · вопрос ${f.i+1} из ${n}</span><span>Верно: ${right} из ${answered} отвеченных</span></div>
       <div class="prog"><i style="width:${f.i/n*100}%"></i></div>
       <div class="card">
         ${q.group?`<p class="grp">${esc(q.group)}</p>`:""}
         <p class="q">${esc(q.question)}</p>
         <div id="opts">${q.options.map((o,k)=>`<label class="opt ${d?"locked":""}"><input type="checkbox" value="${k}" ${d?"disabled":""} ${d&&d.sel.includes(k)?"checked":""}><span>${L[k]||k+1}) ${esc(o)}</span></label>`).join("")}</div>
         <div id="res"></div>
-        <div class="btns"><button class="sec" id="prev" ${f.i===0?"disabled":""}>←</button><button class="main" id="ok">${d?"Далее":"ОК"}</button></div>
+        <div class="btns"><button class="sec" id="prev" title="Назад" ${f.i===0?"disabled":""}>←</button><button class="main" id="ok">${d?"Далее":"ОК"}</button><button class="sec" id="next" title="Пропустить вопрос без ответа">→</button></div>
+        <div class="jump">Перейти к вопросу № <input type="number" id="jn" min="1" max="${n}" inputmode="numeric" placeholder="${f.i+1}"> из ${n} <button class="sec" id="jgo">Перейти</button></div>
       </div>`;
     const ok=$("#ok"), boxes=[...document.querySelectorAll("#opts input")];
     const sync=()=>{if(!d)ok.disabled=!boxes.some(b=>b.checked)};
     boxes.forEach(b=>b.onchange=sync);sync();
     $("#prev").onclick=()=>{if(f.i>0){f.i--;save();render()}};
+    $("#next").onclick=()=>{f.i++;save();render()};   // пропуск: ответа нет, во 2-й круг не попадёт
+    const go=()=>{
+      const v=parseInt($("#jn").value,10);
+      if(!(v>=1&&v<=n)){showErr("Введите номер вопроса от 1 до "+n);return}
+      showErr("");f.i=v-1;save();render();
+    };
+    $("#jgo").onclick=go;
+    $("#jn").onkeydown=e=>{if(e.key==="Enter")go()};
     if(d){
       document.querySelectorAll("#opts .opt").forEach((el,k)=>{
         if(q.answer.includes(k))el.classList.add("ok");else if(d.sel.includes(k))el.classList.add("bad");
@@ -207,6 +228,7 @@ function render(){
   else renderQuiz();
 }
 $("#back").onclick=goBack;
+$("#addq").onclick=()=>$("#file").click();
 $("#file").onchange=e=>{readFiles(e.target.files);e.target.value=""};
 document.addEventListener("dragover",e=>e.preventDefault());
 document.addEventListener("drop",e=>{e.preventDefault();if(e.dataTransfer.files.length)readFiles(e.dataTransfer.files)});
